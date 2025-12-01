@@ -14,6 +14,18 @@
 #include "utilities/callback.h"
 
 void hoja_set_debug_data(uint8_t data);
+void hoja_debug_set_print_trigger(int count);
+
+// Debug UART functions (bit-bang on GPIO 26)
+void debug_uart_init(void);
+void debug_putc(char c);
+void debug_puts(const char *s);
+void debug_print_num(uint64_t n);
+
+// Haptics timing debug
+extern volatile uint64_t _haptics_cmd_timestamp;
+extern volatile bool _haptics_cmd_pending;
+void haptics_debug_set_cmd_time(uint64_t timestamp);
 
 void cb_hoja_read_buttons(button_data_s *data);
 bool cb_hoja_buttons_init();

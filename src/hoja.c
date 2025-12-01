@@ -4,47 +4,45 @@
 #include "usb/webusb.h"
 #include "wired/wired.h"
 
-#include "hal/sys_hal.h"
 #include "hal/flash_hal.h"
 #include "hal/i2c_hal.h"
 #include "hal/spi_hal.h"
+#include "hal/sys_hal.h"
 
 #include "board_config.h"
 
-#include "utilities/callback.h"
-#include "utilities/settings.h"
 #include "utilities/boot.h"
+#include "utilities/callback.h"
 #include "utilities/hooks.h"
+#include "utilities/settings.h"
 
-#include "input/button.h"
 #include "input/analog.h"
-#include "input/imu.h"
-#include "input/trigger.h"
-#include "input/macros.h"
+#include "input/button.h"
 #include "input/idle_manager.h"
+#include "input/imu.h"
+#include "input/macros.h"
 #include "input/mapper.h"
+#include "input/trigger.h"
 
 #include "devices/battery.h"
-#include "devices/rgb.h"
 #include "devices/bluetooth.h"
-#include "wired/wired.h"
 #include "devices/haptics.h"
+#include "devices/rgb.h"
+#include "wired/wired.h"
 
 time_callback_t _hoja_mode_task_cb = NULL;
 callback_t _hoja_mode_stop_cb = NULL;
 
-__attribute__((weak)) bool cb_hoja_buttons_init()
-{
-  return false;
-}
+// Debug timing trigger (kept for API compatibility)
+void hoja_debug_set_print_trigger(int count) { (void)count; }
 
-__attribute__((weak)) void cb_hoja_read_buttons(button_data_s *data)
-{
+__attribute__((weak)) bool cb_hoja_buttons_init() { return false; }
+
+__attribute__((weak)) void cb_hoja_read_buttons(button_data_s *data) {
   (void)&data;
 }
 
-void hoja_deinit(callback_t cb)
-{
+void hoja_deinit(callback_t cb) {
   static bool deinit_lockout = false;
 
   if (deinit_lockout)
@@ -69,22 +67,19 @@ void hoja_deinit(callback_t cb)
 #endif
 }
 
-void hoja_shutdown()
-{
+void hoja_shutdown() {
   // Stop our current loop function
   _hoja_mode_task_cb = NULL;
 
   battery_set_ship_mode();
 
-  for (;;)
-  {
+  for (;;) {
     sys_hal_sleep_ms(1000);
     sys_hal_reboot();
   }
 }
 
-void hoja_restart()
-{
+void hoja_restart() {
   // Stop our current loop function
   _hoja_mode_task_cb = NULL;
 
@@ -95,10 +90,8 @@ void hoja_restart()
   sys_hal_reboot();
 }
 
-rgb_s _gamepad_mode_color_get(gamepad_mode_t mode)
-{
-  switch (mode)
-  {
+rgb_s _gamepad_mode_color_get(gamepad_mode_t mode) {
+  switch (mode) {
   case GAMEPAD_MODE_SWPRO:
     return COLOR_WHITE;
     break;
@@ -133,64 +126,48 @@ rgb_s _gamepad_mode_color_get(gamepad_mode_t mode)
   }
 }
 
-volatile hoja_status_s _hoja_status = {
-    .connection_status = CONN_STATUS_INIT,
-    .notification_color = 0,
-    .gamepad_color = 0,
-    .gamepad_method = 0,
-    .gamepad_mode = 0,
-    .init_status = false};
+volatile hoja_status_s _hoja_status = {.connection_status = CONN_STATUS_INIT,
+                                       .notification_color = 0,
+                                       .gamepad_color = 0,
+                                       .gamepad_method = 0,
+                                       .gamepad_mode = 0,
+                                       .init_status = false};
 
-void hoja_set_connected_status(connection_status_t status)
-{
+void hoja_set_connected_status(connection_status_t status) {
   _hoja_status.connection_status = status;
 }
 
-void hoja_set_notification_status(rgb_s color)
-{
+void hoja_set_notification_status(rgb_s color) {
   _hoja_status.notification_color = color;
 }
 
-void hoja_clr_ss_notif()
-{
-  _hoja_status.ss_notif_pending = false;
-}
+void hoja_clr_ss_notif() { _hoja_status.ss_notif_pending = false; }
 
-void hoja_set_ss_notif(rgb_s color)
-{
+void hoja_set_ss_notif(rgb_s color) {
   _hoja_status.ss_notif_pending = true;
   _hoja_status.ss_notif_color = color;
 }
 
-void hoja_set_debug_data(uint8_t data)
-{
-  _hoja_status.debug_data = data;
-}
+void hoja_set_debug_data(uint8_t data) { _hoja_status.debug_data = data; }
 
-hoja_status_s hoja_get_status()
-{
-  return _hoja_status;
-}
+hoja_status_s hoja_get_status() { return _hoja_status; }
 
 gamepad_mode_t thisMode = GAMEPAD_MODE_SWPRO;
 gamepad_method_t thisMethod = GAMEPAD_METHOD_AUTO;
 bool thisPair = false;
 
 // Replace with proper boot function later TODO
-bool _gamepad_mode_init(gamepad_mode_t mode, gamepad_method_t method, bool pair)
-{
+bool _gamepad_mode_init(gamepad_mode_t mode, gamepad_method_t method,
+                        bool pair) {
 // If we have a battery driver
 // we should perform a power check and some
 // other logic
 #if defined(HOJA_BATTERY_DRIVER) && (HOJA_BATTERY_DRIVER > 0)
-  if (method == GAMEPAD_METHOD_AUTO)
-  {
+  if (method == GAMEPAD_METHOD_AUTO) {
     battery_status_s stat = battery_get_status();
 
-    if (stat.plug_status == BATTERY_PLUG_UNPLUGGED)
-    {
-      switch (mode)
-      {
+    if (stat.plug_status == BATTERY_PLUG_UNPLUGGED) {
+      switch (mode) {
       case GAMEPAD_MODE_SWPRO:
       case GAMEPAD_MODE_SINPUT:
       case GAMEPAD_MODE_XINPUT:
@@ -201,15 +178,12 @@ bool _gamepad_mode_init(gamepad_mode_t mode, gamepad_method_t method, bool pair)
         method = GAMEPAD_METHOD_USB;
         break;
       }
-    }
-    else
-    {
+    } else {
       method = GAMEPAD_METHOD_USB;
     }
   }
 #else
-  if (method == GAMEPAD_METHOD_AUTO)
-  {
+  if (method == GAMEPAD_METHOD_AUTO) {
     method = GAMEPAD_METHOD_USB;
   }
 #endif
@@ -224,8 +198,7 @@ bool _gamepad_mode_init(gamepad_mode_t mode, gamepad_method_t method, bool pair)
   hoja_set_connected_status(CONN_STATUS_CONNECTING); // Pending
   hoja_set_ss_notif(_hoja_status.gamepad_color);
 
-  switch (method)
-  {
+  switch (method) {
   default:
   case GAMEPAD_METHOD_USB:
     battery_set_charge_rate(225);
@@ -252,18 +225,79 @@ bool _gamepad_mode_init(gamepad_mode_t mode, gamepad_method_t method, bool pair)
   return true;
 }
 
+#include "hardware/gpio.h"
 #include "hardware/sync.h"
+#include "pico/time.h"
+#include <stdio.h>
+
+// Bit-bang UART on GPIO 26 for debug output
+#define DEBUG_TX_PIN 26
+#define DEBUG_BAUD 9600
+#define DEBUG_BIT_TIME_US (1000000 / DEBUG_BAUD)
+
+static bool _debug_uart_initialized = false;
+
+// Haptics timing debug globals
+volatile uint64_t _haptics_cmd_timestamp = 0;
+volatile bool _haptics_cmd_pending = false;
+
+void haptics_debug_set_cmd_time(uint64_t timestamp) {
+  _haptics_cmd_timestamp = timestamp;
+  _haptics_cmd_pending = true;
+}
+
+void debug_uart_init(void) {
+  if (_debug_uart_initialized)
+    return;
+  gpio_init(DEBUG_TX_PIN);
+  gpio_set_dir(DEBUG_TX_PIN, GPIO_OUT);
+  gpio_put(DEBUG_TX_PIN, 1);
+  sleep_ms(1);
+  _debug_uart_initialized = true;
+}
+
+void debug_putc(char c) {
+  gpio_put(DEBUG_TX_PIN, 0);
+  sleep_us(DEBUG_BIT_TIME_US);
+  for (int i = 0; i < 8; i++) {
+    gpio_put(DEBUG_TX_PIN, (c >> i) & 1);
+    sleep_us(DEBUG_BIT_TIME_US);
+  }
+  gpio_put(DEBUG_TX_PIN, 1);
+  sleep_us(DEBUG_BIT_TIME_US);
+}
+
+void debug_puts(const char *s) {
+  while (*s)
+    debug_putc(*s++);
+}
+
+void debug_print_num(uint64_t n) {
+  char buf[21];
+  int i = 20;
+  buf[i] = '\0';
+  if (n == 0) {
+    buf[--i] = '0';
+  } else {
+    while (n > 0) {
+      buf[--i] = '0' + (n % 10);
+      n /= 10;
+    }
+  }
+  debug_puts(&buf[i]);
+}
 
 // Core 1 task loop entrypoint
-void _hoja_task_1()
-{
+void _hoja_task_1() {
   static uint64_t c1_timestamp = 0;
 
   // init gamepad mode on core 1
   _gamepad_mode_init(thisMode, thisMethod, thisPair);
 
-  for (;;)
-  {
+  // Init debug UART on GPIO 26 for haptics timing debug
+  debug_uart_init();
+
+  for (;;) {
     // Get current system timestamp
     sys_hal_time_us(&c1_timestamp);
 
@@ -276,13 +310,11 @@ void _hoja_task_1()
     // Process any macros
     macros_task(c1_timestamp);
 
-    if (webusb_outputting_check())
-    {
+    // Mode task
+    if (webusb_outputting_check()) {
       // Optional web Input
       webusb_send_rawinput(c1_timestamp);
-    }
-    else if (_hoja_mode_task_cb)
-    {
+    } else if (_hoja_mode_task_cb) {
       _hoja_mode_task_cb(c1_timestamp);
     }
 
@@ -307,15 +339,13 @@ void _hoja_task_1()
 }
 
 // Core 0 task loop entrypoint
-void _hoja_task_0()
-{
+void _hoja_task_0() {
   static uint64_t c0_timestamp = 0;
 
   // We can lock core 0 for writing to flash
   flash_hal_init();
 
-  for (;;)
-  {
+  for (;;) {
     sys_hal_time_us(&c0_timestamp);
 
     // Analog task
@@ -326,14 +356,14 @@ void _hoja_task_0()
   }
 }
 
-bool _system_requirements_init()
-{
+bool _system_requirements_init() {
   // System hal init
   sys_hal_init();
 
 // SPI 0
 #if defined(HOJA_SPI_0_ENABLE) && (HOJA_SPI_0_ENABLE == 1)
-  spi_hal_init(0, HOJA_SPI_0_GPIO_CLK, HOJA_SPI_0_GPIO_MISO, HOJA_SPI_0_GPIO_MOSI);
+  spi_hal_init(0, HOJA_SPI_0_GPIO_CLK, HOJA_SPI_0_GPIO_MISO,
+               HOJA_SPI_0_GPIO_MOSI);
 #endif
 
 // I2C 0
@@ -360,20 +390,20 @@ bool _system_requirements_init()
   return true;
 }
 
-bool _system_devices_init(gamepad_method_t method, gamepad_mode_t mode)
-{
+bool _system_devices_init(gamepad_method_t method, gamepad_mode_t mode) {
   // Battery
-  int bat_return = battery_init(method==GAMEPAD_METHOD_WIRED);
+  int bat_return = battery_init(method == GAMEPAD_METHOD_WIRED);
 
   // Haptics
   haptics_init();
 
   int bright = -1;
-  
-  if(method==GAMEPAD_METHOD_BLUETOOTH || method==GAMEPAD_METHOD_WIRED)
-  {
-    const int halfbright = (RGB_BRIGHTNESS_MAX/3);
-    bright = rgb_config->rgb_brightness > halfbright ? halfbright : rgb_config->rgb_brightness;
+
+  if (method == GAMEPAD_METHOD_BLUETOOTH || method == GAMEPAD_METHOD_WIRED) {
+    const int halfbright = (RGB_BRIGHTNESS_MAX / 3);
+    bright = rgb_config->rgb_brightness > halfbright
+                 ? halfbright
+                 : rgb_config->rgb_brightness;
   }
 
   // RGB
@@ -381,8 +411,7 @@ bool _system_devices_init(gamepad_method_t method, gamepad_mode_t mode)
   return true;
 }
 
-bool _system_input_init()
-{
+bool _system_input_init() {
   // Buttons
   button_init();
 
@@ -397,8 +426,7 @@ bool _system_input_init()
   return true;
 }
 
-void hoja_init()
-{
+void hoja_init() {
   _system_requirements_init();
   _system_input_init();
 

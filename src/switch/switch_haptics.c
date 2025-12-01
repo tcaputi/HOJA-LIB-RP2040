@@ -5,6 +5,8 @@
 #include <math.h>
 #include "utilities/pcm.h"
 #include "usb/webusb.h"
+#include "hoja.h"
+#include "pico/time.h"
 
 typedef struct 
 {
@@ -670,16 +672,21 @@ void switch_haptics_rumble_translate(const uint8_t *data)
 
     haptic_processed_s processed = {0};
 
-    if(_raw_state.sample_count > 0) 
+    if(_raw_state.sample_count > 0)
     {
-        for(int i = 0; i < _raw_state.sample_count; i++) 
+        // Record timestamp when rumble command with amplitude arrives
+        if(_raw_state.samples[0].hi_amplitude_idx > 10 || _raw_state.samples[0].lo_amplitude_idx > 10) {
+            haptics_debug_set_cmd_time(time_us_64());
+        }
+
+        for(int i = 0; i < _raw_state.sample_count; i++)
         {
             processed.hi_amplitude_fixed        = _ExpBase2LookupHi[_raw_state.samples[i].hi_amplitude_idx];
             processed.lo_amplitude_fixed        = _ExpBase2LookupLo[_raw_state.samples[i].lo_amplitude_idx];
             processed.hi_frequency_increment    = _haptics_hi_freq_increment[_raw_state.samples[i].hi_frequency_idx];
             processed.lo_frequency_increment    = _haptics_lo_freq_increment[_raw_state.samples[i].lo_frequency_idx];
             processed.sample_len = _raw_state.sample_count;
-            
+
             haptics_set_hd(&processed);
         }
     }

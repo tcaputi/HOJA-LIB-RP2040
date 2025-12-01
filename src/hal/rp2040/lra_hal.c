@@ -21,6 +21,7 @@
 
 #include "utilities/pcm.h"
 #include "utilities/erm_simulator.h"
+#include "hoja.h"
 
 // Helper driver is specific to this HAL
 #if defined(HOJA_HAPTIC_HELPER_DRIVER) && (HOJA_HAPTIC_HELPER_DRIVER==HAPTIC_HELPER_DRIVER_DRV2605L)
@@ -57,7 +58,7 @@ uint32_t *single_sample_ptr = &single_sample;
 static volatile uint audio_buffer_idx = 0;
 //static uint32_t audio_buffers[2][BUFFER_SIZE] = {0};
 
-__attribute__((aligned(2048))) uint32_t audio_buffer[BUFFER_SIZE] = {0};
+__attribute__((aligned(512))) uint32_t audio_buffer[BUFFER_SIZE] = {0};
 uint32_t *audio_buffer_ptr = &audio_buffer[0];
 
 // Bool to indicate we need to fill our next sine wave
@@ -187,7 +188,7 @@ bool lra_hal_init(uint8_t intensity)
         channel_config_set_transfer_data_size(&dma_sample_cfg, DMA_SIZE_32); // transfer 8-bits at a time
         channel_config_set_read_increment(&dma_sample_cfg, true);            // increment read address to go through audio buffer
         channel_config_set_write_increment(&dma_sample_cfg, false);          // always write to the same address
-        channel_config_set_ring(&dma_sample_cfg, false, 11); // 1<<11 = 2048. 2048/4 = 512 buffer bytes
+        channel_config_set_ring(&dma_sample_cfg, false, 9); // 1<<9 = 512. 512/4 = 128 buffer samples
 
         dma_channel_configure(dma_sample,
                             &dma_sample_cfg,
@@ -288,22 +289,64 @@ bool get_inactive_buffer_half()
 }
 
 volatile bool _erm_simulation_enabled = false;
+
+// Debug tracking: 0=idle, 1=waiting for gen, 2=waiting for play, 3=ready to print
+static volatile uint8_t _haptics_debug_phase = 0;
+static volatile uint64_t _haptics_gen_timestamp = 0;
+static volatile uint64_t _haptics_lockout_until = 0;
+
+// Stored results for deferred printing
+static volatile uint64_t _debug_delta_gen = 0;
+static volatile uint64_t _debug_delta_play = 0;
+static volatile uint64_t _debug_delta_gen_to_play = 0;
+
 void lra_hal_task(uint64_t timestamp)
 {
     static bool inactive_half = true;
     static uint32_t buffered[PCM_BUFFER_SIZE] = {0};
+
+    // Check if we should print (outside critical section)
+    if(_haptics_debug_phase == 3) {
+        _haptics_debug_phase = 0;
+        debug_puts("GEN: ");
+        debug_print_num(_debug_delta_gen);
+        debug_puts(" | PLAY: ");
+        debug_print_num(_debug_delta_play);
+        debug_puts(" | gen->play: ");
+        debug_print_num(_debug_delta_gen_to_play);
+        debug_puts(" us\r\n");
+    }
 
     bool inactive_this = get_inactive_buffer_half();
 
     if(inactive_this != inactive_half)
     {
         inactive_half = inactive_this;
+        uint64_t now = time_us_64();
 
+        // Phase 2: Samples generated last cycle now start playing
+        if(_haptics_debug_phase == 2) {
+            _debug_delta_play = now - _haptics_cmd_timestamp;
+            _debug_delta_gen_to_play = now - _haptics_gen_timestamp;
+            _haptics_debug_phase = 3;  // Ready to print next iteration
+            _haptics_lockout_until = now + 2000000;  // 2 second lockout
+        }
+
+        // Copy previously generated buffer to DMA (starts playing)
         if(inactive_half)
             memcpy(&audio_buffer[PCM_BUFFER_SIZE], buffered, PCM_BUFFER_SIZE*sizeof(uint32_t));
-            
-        else 
+        else
             memcpy(&audio_buffer[0], buffered, PCM_BUFFER_SIZE*sizeof(uint32_t));
+
+        // Phase 1: Command received, start tracking (only if not locked out)
+        if(_haptics_cmd_pending) {
+            _haptics_cmd_pending = false;
+            if(_haptics_debug_phase == 0 && now >= _haptics_lockout_until) {
+                _debug_delta_gen = now - _haptics_cmd_timestamp;
+                _haptics_gen_timestamp = now;
+                _haptics_debug_phase = 2;  // Wait for play
+            }
+        }
 
         pcm_generate_buffer(buffered);
     }
